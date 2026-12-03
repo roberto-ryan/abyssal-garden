@@ -902,7 +902,8 @@ const W_TEX = S_B + S_LIT + /*wgsl*/`
 @group(1) @binding(2) var tO: texture_2d<f32>;
 struct VI { @location(0) p: vec3f, @location(1) n: vec4f, @location(2) a: vec4f, @location(3) b: vec4f, @location(4) c: vec4f, @location(5) uv: vec2f };
 struct VO { @builtin(position) cp: vec4f, @location(0) wp: vec3f, @location(1) n: vec3f, @location(2) op: vec3f,
-  @location(3) @interpolate(flat) m: vec4f, @location(4) uv: vec2f, @location(5) lt: f32 };
+  @location(3) @interpolate(flat) m: vec4f, @location(4) uv: vec2f, @location(5) lt: f32,
+  @location(6) on: vec3f, @location(7) @interpolate(flat) q: vec4f };
 @vertex fn vs(i: VI) -> VO {
   var o: VO;
   var l = i.p; let k = i32(i.c.x + .5); let w = max(i.n.w, 0.); let ph = i.c.y;
@@ -912,12 +913,27 @@ struct VO { @builtin(position) cp: vec4f, @location(0) wp: vec3f, @location(1) n
   else if (k == 3) { let s = sin(ph * .8 - w * 3.) * w * .25; l.x *= 1. + s; l.z *= 1. + s; l.y -= s * .3; }
   let p = i.a.xyz + qrot(i.b, l * i.a.w);
   o.cp = g.vp * vec4f(p, 1.); o.wp = p; o.n = qrot(i.b, i.n.xyz); o.op = i.p; o.m = i.c; o.uv = i.uv;
+  o.on = i.n.xyz; o.q = i.b;
   o.lt = shadow1(p);
   return o;
 }
+// the diver's gloves, kind 6: a real neoprene scan, sampled triplanar from the object-space position
+// so the weave covers the whole hand at one density with no seams and no uv at all
+const GT = 0.055;
+fn tri3(t: texture_2d<f32>, p: vec3f, w: vec3f) -> vec3f {
+  return textureSample(t, sR, p.zy / GT).rgb * w.x + textureSample(t, sR, p.xz / GT).rgb * w.y + textureSample(t, sR, p.xy / GT).rgb * w.z;
+}
 fn shade(i: VO, dz: f32) -> vec4f {
-  let k = clamp(i32(i.m.x + .5), 0, 4);
-  var col = textureSample(tC, sR, i.uv).rgb; let nm = textureSample(tN, sR, i.uv).xyz * 2. - 1.; let orm = textureSample(tO, sR, i.uv).rgb;
+  let k = clamp(i32(i.m.x + .5), 0, 6);
+  var col = textureSample(tC, sR, i.uv).rgb; let nm = textureSample(tN, sR, i.uv).xyz * 2. - 1.; var orm = textureSample(tO, sR, i.uv).rgb;
+  // the gloves are sampled triplanar. Sampling has to stay in uniform control flow, so it happens
+  // here for every textured model and the branch below only picks the result up.
+  let on = normalize(i.on);
+  var tw = pow(abs(on), vec3f(4.)); tw /= (tw.x + tw.y + tw.z);
+  let gcol = tri3(tC, i.op, tw); let gorm = tri3(tO, i.op, tw);
+  let gnx = textureSample(tN, sR, i.op.zy / GT).xyz * 2. - 1.;
+  let gny = textureSample(tN, sR, i.op.xz / GT).xyz * 2. - 1.;
+  let gnz = textureSample(tN, sR, i.op.xy / GT).xyz * 2. - 1.;
   let ca = caus(i.wp, length(i.wp - g.cam.xyz));
   // tangent frame from the screen-space derivatives of position and texture coordinate
   let N0 = normalize(i.n);
@@ -925,10 +941,26 @@ fn shade(i: VO, dz: f32) -> vec4f {
   let q2 = cross(p2, N0); let q1 = cross(N0, p1);
   let T = q2 * u1.x + q1 * u2.x; let Bt = q2 * u1.y + q1 * u2.y;
   let sc = sign(dot(p1, q2)) * inverseSqrt(max(max(dot(T, T), dot(Bt, Bt)), 1e-20));
-  let N = normalize(T * (sc * nm.x) - Bt * (sc * nm.y) + N0 * nm.z);
+  var N = normalize(T * (sc * nm.x) - Bt * (sc * nm.y) + N0 * nm.z);
   var gloss = .7; var f0 = .04; var tint = vec3f(1.); var sss = vec3f(.5, .15, .08); var rim = vec3f(.08, .35, .16); var emi = vec3f(0.);
+  var ao = mix(.25, 1., orm.r);
   if (k == 4) {
     gloss = 1. - orm.g; f0 = mix(.04, .6, orm.b); tint = mix(vec3f(1.), col * 3., orm.b); sss = vec3f(0.); rim = vec3f(0.);
+  } else if (k == 6) {
+    // the gloves. The whiteout blend keeps the normal map from flattening the fingers where two
+    // projections meet.
+    let ns = 1.9;   // the weave is fine; exaggerate its normals a little so it reads at viewmodel range
+    let bx = vec3f(gnx.xy * ns + on.zy, abs(gnx.z) * on.x);
+    let by = vec3f(gny.xy * ns + on.xz, abs(gny.z) * on.y);
+    let bz = vec3f(gnz.xy * ns + on.xy, abs(gnz.z) * on.z);
+    let nob = normalize(vec3f(bx.z, bx.y, bx.x) * tw.x + vec3f(by.y, by.z, by.x) * tw.y + bz * tw.z);
+    N = normalize(qrot(i.q, nob));
+    col = gcol; orm = gorm;
+    // the vertex slot carries the hand's baked occlusion: it is what makes the fingers read
+    // as separate digits instead of one smooth mitten
+    ao = mix(.5, 1., orm.r) * mix(.35, 1., i.uv.x);
+    gloss = 1. - orm.g; f0 = .04; tint = vec3f(1.);
+    sss = vec3f(.10, .07, .06); rim = vec3f(.04, .08, .09);
   } else {
     var TINT = array<vec3f, 4>(vec3f(.85, .55, .45), vec3f(.6, .8, .35), vec3f(.45, .6, .75), vec3f(.8, .4, .6));
     var GLOW = array<vec3f, 4>(vec3f(1.3, .3, .05), vec3f(.5, 1.3, .1), vec3f(.1, 1.1, .7), vec3f(1.5, .5, .1));
@@ -937,7 +969,7 @@ fn shade(i: VO, dz: f32) -> vec4f {
     emi = GLOW[k] * cr * cr * (.5 + .3 * sin(g.cam.w * 2.5 + i.m.y * .3) + 4. * i.m.z);
   }
   let z = zone(i.wp);
-  var c = lit(i.wp, N, col, f0, tint, gloss, mix(.25, 1., orm.r), sss, rim, i.lt, ca, z) + emi;
+  var c = lit(i.wp, N, col, f0, tint, gloss, ao, sss, rim, i.lt, ca, z) + emi;
   if (k < 3) { c += vec3f(.7, 1., .35) * i.m.z * .8; }
   if (i.m.w > 0.) { c += vec3f(.4, 1.4, .3) * ss(i.m.w + .12, i.m.w, dz); }
   return fin(fog(c, i.wp, z));

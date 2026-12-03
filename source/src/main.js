@@ -30,15 +30,30 @@ device.lost.then((l) => {
   if (LV < 2) { keep('abyssal', LV + 1); location.reload(); }
   dead = body.className = 'l e'; $('s').textContent = 'The graphics device was lost. Reload the page to try again.';
 });
-// Scanned and modelled assets (../assets, made by source/assets.mjs): 0 leaper, 1 spitter, 2 stalker, 3 caster, 4-5 the
-// rifle's two parts. Fetched while the world is built. Where they can't be had (the page opened straight from disk,
-// or just index.html downloaded) the game uses the sculpted models of models.js instead. Textures are halved per
-// detail level.
-const fetched = Promise.all(['leaper', 'spitter', 'stalker', 'caster', 'rifle', 'rifle2'].map(async (n) => {
+// Scanned and modelled assets (../assets, made by source/assets.mjs and source/bake_hands.py): 0 leaper,
+// 1 spitter, 2 stalker, 3 caster, 4-5 the rifle's two parts, 6-8 the diver's gloved hands for the rifle,
+// harpoon gun and arc lance (they share one neoprene material). Fetched while the world is built. Where
+// they can't be had (the page opened straight from disk, or just index.html downloaded) the game uses the
+// sculpted models of models.js instead. Textures are halved per detail level; the gloves are sampled
+// triplanar so their resolution only has to cover the weave.
+const ASSETS = ['leaper', 'spitter', 'stalker', 'caster', 'rifle', 'rifle2', 'hands0', 'hands1', 'hands2'];
+const HANDS = 6; // index of the rifle's hands in the list above
+const fetched = (async () => {
   const get = async (f) => { const r = await fetch('assets/' + f); if (!r.ok) throw 0; return r; };
-  const img = (s) => get(n + s + '.jpg').then((r) => r.blob()).then((b) => createImageBitmap(b, { colorSpaceConversion: 'none', resizeWidth: 1024 >> LV, resizeHeight: 1024 >> LV, resizeQuality: 'high' }));
-  return Promise.all([get(n + '.bin').then((r) => r.arrayBuffer()), img('_c'), img('_n'), img('_o')]);
-})).catch(() => null);
+  // the rifle is read at arm's length, so it keeps twice the texels of the aliens; the gloves are
+  // sampled triplanar at a fixed world scale and need no more than 1k
+  const img = (n, s) => get(n + s + '.jpg').then((r) => r.blob()).then((b) => {
+    const w = (n.startsWith('rifle') ? 2048 : 1024) >> LV;
+    return createImageBitmap(b, { colorSpaceConversion: 'none', resizeWidth: w, resizeHeight: w, resizeQuality: 'high' });
+  });
+  // the three hands share one glove material, so it is fetched once
+  const tex = {};
+  return Promise.all(ASSETS.map(async (n) => {
+    const t = n.startsWith('hands') ? 'hands' : n;
+    if (!tex[t]) tex[t] = Promise.all(['_c', '_n', '_o'].map((s) => img(t, s)));
+    return Promise.all([get(n + '.bin').then((r) => r.arrayBuffer()), tex[t]]);
+  }));
+})().catch(() => null);
 const ctx = canvas.getContext('webgpu'), FMT = navigator.gpu.getPreferredCanvasFormat();
 const Q = device.queue, HDR = 'rgba16float', DEPTH = 'depth32float';
 const TU = GPUTextureUsage, BU = GPUBufferUsage, SS = GPUShaderStage;
@@ -46,6 +61,22 @@ const TU = GPUTextureUsage, BU = GPUBufferUsage, SS = GPUShaderStage;
 const mod = (code) => device.createShaderModule({ code });
 const buf = (data, usage) => { const b = device.createBuffer({ size: (data.byteLength + 3) & ~3, usage: usage | BU.COPY_DST }); Q.writeBuffer(b, 0, data.buffer || data, data.byteOffset || 0, data.byteLength); return b; };
 const tex = (w, h, format, usage, o = {}) => device.createTexture({ size: [w, h, o.d || 1], format, usage, mipLevelCount: o.mips || 1, sampleCount: o.samples || 1, dimension: o.d ? '3d' : '2d' });
+// one bind group per texture set, however many meshes share it (the three hands share one glove)
+const texCache = new WeakMap();
+function texBG(imgs) {
+  if (texCache.has(imgs)) return texCache.get(imgs);
+  const t = imgs.map((bm, i) => {
+    const mips = 32 - Math.clz32(bm.width), tx = tex(bm.width, bm.height, i ? 'rgba8unorm' : 'rgba8unorm-srgb', TU.TEXTURE_BINDING | TU.COPY_DST | TU.RENDER_ATTACHMENT, { mips });
+    Q.copyExternalImageToTexture({ source: bm }, { texture: tx }, [bm.width, bm.height]); bm.close();
+    const e = device.createCommandEncoder();
+    for (let l = 1; l < mips; l++) { const r = e.beginRenderPass({ colorAttachments: [colorAtt(tx.createView({ baseMipLevel: l, mipLevelCount: 1 }), true)] }); r.setPipeline(i ? pMip8 : pMip8s); r.setBindGroup(0, blitBG(tx.createView({ baseMipLevel: l - 1, mipLevelCount: 1 }))); r.draw(3); r.end(); }
+    Q.submit([e.finish()]);
+    return tx;
+  });
+  const bg = device.createBindGroup({ layout: bglTex, entries: t.map((x, i) => ({ binding: i, resource: x.createView() })) });
+  texCache.set(imgs, bg);
+  return bg;
+}
 
 // ---------------------------------------------------------------- static resources
 const sRep = device.createSampler({ addressModeU: 'repeat', addressModeV: 'repeat', magFilter: 'linear', minFilter: 'linear', mipmapFilter: 'linear', maxAnisotropy: LV > 1 ? 1 : 8 });
@@ -352,20 +383,11 @@ Wd.glints = Wd.volD = Wd.gm = T.vb = T.ib = T.wp = T.wn = 0;
 
 await say('Hatching aliens…', 0.97, 1500);
 // game models: 0 leaper, 1 spitter, 2 stalker, 3 caster, 4 dart rifle, 5 harpoon gun, 6 arc lance, 7 resonance core
-const GM = makeModels();
-const TX = (await fetched)?.map(([bin, ...img]) => {
+const GM = makeModels(undefined, undefined, !(await fetched));
+const TX = (await fetched)?.map(([bin, imgs]) => {
   const [nv, n] = new Uint32Array(bin, 0, 2);
-  const t = img.map((bm, i) => {
-    const mips = 32 - Math.clz32(bm.width), tx = tex(bm.width, bm.height, i ? 'rgba8unorm' : 'rgba8unorm-srgb', TU.TEXTURE_BINDING | TU.COPY_DST | TU.RENDER_ATTACHMENT, { mips });
-    Q.copyExternalImageToTexture({ source: bm }, { texture: tx }, [bm.width, bm.height]); bm.close();
-    const e = device.createCommandEncoder();
-    for (let l = 1; l < mips; l++) { const r = e.beginRenderPass({ colorAttachments: [colorAtt(tx.createView({ baseMipLevel: l, mipLevelCount: 1 }), true)] }); r.setPipeline(i ? pMip8 : pMip8s); r.setBindGroup(0, blitBG(tx.createView({ baseMipLevel: l - 1, mipLevelCount: 1 }))); r.draw(3); r.end(); }
-    Q.submit([e.finish()]);
-    return tx;
-  });
-  return { n, vb: buf(new Uint8Array(bin, 8, nv * 20), BU.VERTEX), ib: buf(new Uint8Array(bin, 8 + nv * 20, n * 4), BU.INDEX), bg: device.createBindGroup({ layout: bglTex, entries: t.map((x, i) => ({ binding: i, resource: x.createView() })) }) };
+  return { n, vb: buf(new Uint8Array(bin, 8, nv * 20), BU.VERTEX), ib: buf(new Uint8Array(bin, 8 + nv * 20, n * 4), BU.INDEX), bg: texBG(imgs) };
 });
-if (TX) GM.push(makeRifleHands()); // the diver's hands on the textured rifle
 
 // ---------------------------------------------------------------- render targets (rebuilt on resize)
 // The scene is drawn at `pix` pixels and scaled up to the window. frame() tunes it and the draw distance scale `det`

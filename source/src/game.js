@@ -44,7 +44,7 @@ const B_COL = new Float32Array([0.7, 0.85, 1, 0.3, 1.3, 1.6, 0.4, 1.5, 0.5]);
 // rifts: x y z, age, duration
 const MAXR = 6, RS = 5, RF = new Float32Array(MAXR * RS);
 // GPU instances: 0 the weapon, 1 the core, 2.. the aliens; sprites fill FXD from the front, beams from the back
-const MAXFX = 768, GI = new Float32Array((MAXE + 2) * 12), FXD = new Float32Array(MAXFX * 12);
+const MAXFX = 768, GI = new Float32Array((MAXE + 3) * 12), FXD = new Float32Array(MAXFX * 12);
 const ibGI = device.createBuffer({ size: GI.byteLength, usage: BU.VERTEX | BU.COPY_DST }), ibFX = device.createBuffer({ size: FXD.byteLength, usage: BU.VERTEX | BU.COPY_DST });
 let nS = 0, nB = 0, ptI = 0, bmI = 0, rfI = 0;
 
@@ -496,6 +496,8 @@ function line(ax, ay, az, bx, by, bz, width, r, g, b, kind) {
   if (nS + nB >= MAXFX) return;
   const o = (MAXFX - ++nB) * 12; FXD[o] = ax; FXD[o + 1] = ay; FXD[o + 2] = az; FXD[o + 3] = 0; FXD[o + 4] = bx; FXD[o + 5] = by; FXD[o + 6] = bz; FXD[o + 7] = width; FXD[o + 8] = r; FXD[o + 9] = g; FXD[o + 10] = b; FXD[o + 11] = kind;
 }
+// the hand instance: same transform as the weapon, its own kind (6) so W_TEX shades it as a glove
+const HI = (MAXE + 2) * 12;
 // this frame's instances: the weapon in hand, the core, the aliens, then every sprite and beam
 function gamePrep() {
   basis();
@@ -507,6 +509,9 @@ function gamePrep() {
     GI[0] = F[CX] + bfx * fw + brx * rg - bux * dn; GI[1] = F[CY] + bfy * fw - buy * dn; GI[2] = F[CZ] + bfz * fw + brz * rg - buz * dn; GI[3] = 0.5;
     quat(GI, 4, F[YAW] - clamp(F[YAW] - vmYaw, -0.08, 0.08) * 0.6, F[PIT] - clamp(F[PIT] - vmPit, -0.08, 0.08) * 0.6 + kick * 0.05 - dip * 0.7);
     GI[8] = 4; GI[9] = 0; GI[10] = wpn === 2 ? glow : 0; GI[11] = 0;
+    // the gloves ride the same transform; only the kind differs (6 = neoprene, W_TEX)
+    for (let i = 0; i < 8; i++) GI[HI + i] = GI[i];
+    GI[HI + 8] = 6; GI[HI + 9] = 0; GI[HI + 10] = 0; GI[HI + 11] = 0;
   }
   GI[12] = CORE[0]; GI[13] = CORE[1]; GI[14] = CORE[2]; GI[15] = 1; GI[16] = GI[17] = GI[18] = 0; GI[19] = 1; GI[20] = 5; GI[21] = coreFl; GI[22] = dm; GI[23] = 0;
   nS = nB = 0;
@@ -565,7 +570,7 @@ function gameDraw(r) {
   const held = gOn && !pDead;
   r.setPipeline(pGame); r.setVertexBuffer(0, vbG); r.setVertexBuffer(1, ibGI); r.setIndexBuffer(ibG, 'uint32');
   drawS(r, GM[7], 1);
-  if (held) drawS(r, GM[TX && !wpn ? 8 : 4 + wpn], 0);
+  if (held) drawS(r, GM[4 + wpn], 0);
   if (!TX) {
     for (let i = 0; i < MAXE; i++) if (EN[i * ES + eST] && EN[i * ES + eST] < 3) drawS(r, GM[EN[i * ES + eTYPE]], 2 + i);
     r.setPipeline(pGameD);
@@ -574,6 +579,7 @@ function gameDraw(r) {
   }
   r.setPipeline(pTex);
   if (held && !wpn) { drawT(r, TX[4], 0); drawT(r, TX[5], 0); }
+  if (held) drawT(r, TX[HANDS + wpn], HI / 12);
   for (let i = 0; i < MAXE; i++) if (EN[i * ES + eST] && EN[i * ES + eST] < 3) drawT(r, TX[EN[i * ES + eTYPE]], 2 + i);
   r.setPipeline(pTexD);
   for (let i = 0; i < MAXE; i++) if (EN[i * ES + eST] === 3) drawT(r, TX[EN[i * ES + eTYPE]], 2 + i);

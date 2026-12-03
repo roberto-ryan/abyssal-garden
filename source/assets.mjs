@@ -30,7 +30,7 @@ const ASSETS = [
     rot: [[1, 0, 0], [0, 1, 0], [0, 0, 1]], level: 1, yaw: 2.61, size: 2.6, axis: 0, origin: [0.5, 0.5, 0.5], tris: 60000, w: (x, y, z) => clamp((hypot(x, z) - 0.57) / 0.76, 0, 1) },
   { name: 'caster', url: SI + '0c69e749-b8df-4e5a-8d20-c38aebaf6279/Pycnopodia_helianthoides-150k-1024-low.glb',
     rot: [[1, 0, 0], [0, -1, 0], [0, 0, -1]], yaw: 0, size: 1.7, axis: 0, origin: [0.5, 0.75, 0.5], tris: 50000, w: (x, y, z) => clamp((0.1 - y) / 0.8, 0, 1) },
-  { name: 'rifle', gltf: PH + 'gltf/1k/bolt_action_rifle_7_62/bolt_action_rifle_7_62_1k.gltf', bin: PH + 'gltf/8k/bolt_action_rifle_7_62/bolt_action_rifle_7_62.bin', tex: PH + 'jpg/1k/bolt_action_rifle_7_62/',
+  { name: 'rifle', gltf: PH + 'gltf/1k/bolt_action_rifle_7_62/bolt_action_rifle_7_62_1k.gltf', bin: PH + 'gltf/8k/bolt_action_rifle_7_62/bolt_action_rifle_7_62.bin', tex: PH + 'jpg/2k/bolt_action_rifle_7_62/', texSize: '2k',
     rot: [[0, 0, 1], [0, 1, 0], [-1, 0, 0]], yaw: 0, size: 1.1, axis: 2, origin: [0.5, 0.39, 0.71], tris: 0, w: () => 0 }, // origin: the grip
 ];
 
@@ -89,7 +89,7 @@ async function readGltf(a) {
   for (const r of j.scenes[j.scene || 0].nodes) walk(r, [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1]);
   const res = [];
   for (const g of parts.values()) {
-    const m = j.materials[g.mi], file = async (t) => get(a.tex + path.basename(j.images[j.textures[t.index].source].uri));
+    const m = j.materials[g.mi], file = async (t) => { const f = path.basename(j.images[j.textures[t.index].source].uri); return get(a.tex + (a.texSize ? f.replace(/_\dk\./, '_' + a.texSize + '.') : f)); };
     res.push({ pos: new Float32Array(g.pos), nrm: new Float32Array(g.nrm), uv: new Float32Array(g.uv), idx: new Uint32Array(g.idx), mat: m.name,
       color: await file(m.pbrMetallicRoughness.baseColorTexture), normal: await file(m.normalTexture), orm: await file(m.pbrMetallicRoughness.metallicRoughnessTexture) });
   }
