@@ -156,6 +156,9 @@ const hand = (x, y, z, gx, gy, gz, ex, ey, ez) => {
 };
 // weapon material: gloves 1, plastic .5 where `poly` says so, light where `glow` does
 const mGun = (gun, hands, poly, glow) => (x, y, z, M) => { M[3] = hands(x, y, z) < gun(x, y, z) ? 1 : poly(x, y, z) ? 0.5 : 0; M[2] = glow ? sat(1.5 - glow(x, y, z) * 400) : 0; };
+// once the textured gloves are loaded the sculpted fists are left out (makeModels' `hands`), and the
+// material then only has to know plastic from metal
+const NOHANDS = () => 1e9;
 const GRIP = (x, y, z) => box(x, y + 0.078, z + 0.055 - (y + 0.03) * 0.35, 0.014, 0.05, 0.02, 0.008);
 
 // ---------------------------------------------------------------- dart rifle
@@ -216,13 +219,15 @@ const mCore = (x, y, z, M) => { M[2] = sat(1.5 - coGem(x, y, z) * 60); };
 const rifle2Hands = (x, y, z) => min(hand(x, y, z, 0, -0.035, -0.01, -0.07, -0.2, -0.33), hand(-x, y, z, 0, -0.05, 0.34, -0.26, -0.25, 0.06));
 const makeRifleHands = () => sculpt(rifle2Hands, (x, y, z, M) => { M[3] = 1; }, -0.13, -0.31, -0.4, 0.33, 0.06, 0.42, 0.004 * (1 + LV * 0.2), 1);
 // q: cell size factor (quality.js: coarser on Medium and Low; the weapons, always close up, lose less)
-const makeModels = (q = 1 + LV * 0.3, w = 0.004 * (1 + LV * 0.2)) => [
+// hands: false once ../assets carries the scanned gloves (bake_hands.py) - the sculpted fists are then
+// left out and the textured hands are drawn at the weapon's transform instead.
+const makeModels = (q = 1 + LV * 0.3, w = 0.004 * (1 + LV * 0.2), hands = true) => [
   sculpt(fLeaper, mLeaper, -0.52, -0.38, -0.33, 0.52, 0.24, 0.54, 0.014 * q),
   sculpt(fSpitter, mSpitter, -0.64, -0.5, -1.5, 0.64, 0.5, 1.36, 0.02 * q),
   sculpt(fStalker, mStalker, -1.42, -1.0, -3.15, 1.42, 1.25, 2.45, 0.026 * q),
   sculpt(fCaster, mCaster, -0.66, -1.6, -0.6, 0.66, 0.86, 0.86, 0.019 * q),
-  sculpt(fRifle, mGun(rifleGun, rifleHands, (x, y, z) => z > 0.17 && z < 0.345 && y > -0.03 || GRIP(x, y, z) < 0.002), -0.13, -0.3, -0.43, 0.33, 0.08, 0.54, w, 1),
-  sculpt(fHarpoon, mGun(harpGun, harpHands, (x, y, z) => GRIP(x, y, z) < 0.002 || abs(y - 0.01) < 0.014 && abs(x) > 0.009 && z < 0.49 && z > -0.03 || y < -0.03 && z > 0.15), -0.13, -0.3, -0.43, 0.07, 0.06, 0.83, w, 1),
-  sculpt(fLance, mGun(lanceGun, lanceHands, (x, y, z) => GRIP(x, y, z) < 0.002 || z > 0.17 && z < 0.4 && abs(sqrt(x * x + y * y) - 0.024) < 0.011, lanceGlow), -0.13, -0.31, -0.43, 0.33, 0.08, 0.49, w, 1),
+  sculpt(hands ? fRifle : rifleGun, mGun(rifleGun, hands ? rifleHands : NOHANDS, (x, y, z) => z > 0.17 && z < 0.345 && y > -0.03 || GRIP(x, y, z) < 0.002), -0.13, -0.3, -0.43, 0.33, 0.08, 0.54, w, 1),
+  sculpt(hands ? fHarpoon : harpGun, mGun(harpGun, hands ? harpHands : NOHANDS, (x, y, z) => GRIP(x, y, z) < 0.002 || abs(y - 0.01) < 0.014 && abs(x) > 0.009 && z < 0.49 && z > -0.03 || y < -0.03 && z > 0.15), -0.13, -0.3, -0.43, 0.07, 0.06, 0.83, w, 1),
+  sculpt(hands ? fLance : lanceGun, mGun(lanceGun, hands ? lanceHands : NOHANDS, (x, y, z) => GRIP(x, y, z) < 0.002 || z > 0.17 && z < 0.4 && abs(sqrt(x * x + y * y) - 0.024) < 0.011, lanceGlow), -0.13, -0.31, -0.43, 0.33, 0.08, 0.49, w, 1),
   sculpt(fCore, mCore, -1.35, -0.05, -1.35, 1.35, 2.95, 1.35, 0.035 * q, 1),
 ];

@@ -10,10 +10,11 @@ The map is the Abyssal Garden: towering kelp forests, sunbeams pouring through a
 manta rays gliding overhead. The world, the sound and the effects are made by code, and the whole game fits in **one
 140 KB HTML file**. On its own that file plays with aliens and weapons that are sculpted by code as well.
 
-With the [`assets`](assets) folder next to it (14 MB) the aliens become **3D scans of real sea animals** from the
-Smithsonian's collections, wet, tinted and glowing from their creases, and the rifle a photo-textured model: a
-horseshoe crab, a porcupinefish, a shore crab the size of a car and a sunflower sea star. All of them are public
-domain; see [`assets/CREDITS.md`](assets/CREDITS.md).
+With the [`assets`](assets) folder next to it (30 MB) the aliens become **3D scans of real sea animals** from the
+Smithsonian's collections, wet, tinted and glowing from their creases, the rifle a photo-textured model and the
+hands holding it **the real hand of a scanned human, in a neoprene dive glove**: a horseshoe crab, a porcupinefish,
+a shore crab the size of a car and a sunflower sea star. All of them are public domain; see
+[`assets/CREDITS.md`](assets/CREDITS.md).
 
 (The screenshots below show the map; they were taken before the aliens arrived.)
 
@@ -115,7 +116,7 @@ If loading crashes the tab, or the graphics driver gives up, the page starts aga
 - The seabed is sculpted on your graphics card every time the page opens, then decorated with about two million kelp leaves and plants, tens of thousands of rocks, and thousands of sponges, corals and fish.
 - Everything is drawn with **WebGPU** directly. No game engine or 3D library is used.
 - The ship, whale tail, mantas, fish and corals are built from simple mathematical shapes.
-- The aliens, the weapons and the diver's gloved hands are sculpted the same way as the whale tail: each is a formula for a solid shape (blended ellipsoids, capsules and boxes) that is turned into a mesh while the page loads. Shadowing in the creases, worn edges on the metal, teeth, eyes and soft undersides are worked out from the same formula and stored in the mesh, so skin looks wet and gunmetal looks used without a single texture file.
+- The aliens and the weapons are sculpted the same way as the whale tail: each is a formula for a solid shape (blended ellipsoids, capsules and boxes) that is turned into a mesh while the page loads. Shadowing in the creases, worn edges on the metal, teeth, eyes and soft undersides are worked out from the same formula and stored in the mesh, so skin looks wet and gunmetal looks used without a single texture file. The diver's hands are different: with the assets they are the MakeHuman base mesh, posed onto each grip and shaded with a scanned neoprene, and each vertex's occlusion is baked in so the fingers read as fingers. Without the assets the hands fall back to the sculpted fists.
 - The sound is synthesized live with the Web Audio API, the gunfire and the aliens included.
 - The aliens find their way with the same distance field that keeps you out of the rock: they slide along walls, climb over what is in their way and check their line of fire before they shoot.
 - It's built to run smoothly: about 180 fps at 2560×1440 on an RTX 5070 Ti. On slower hardware it aims for 60 fps by lowering first the resolution and then how far away plants and rocks are drawn, in small steps. The scene is already running, blurred, behind the start menu, so most of that tuning is done before you dive in. A low-end phone (Samsung Galaxy A16) reaches about 20 fps at 670×372 on Low.
@@ -139,8 +140,9 @@ This writes a new `index.html` next to this README. `npm run build:readable` wri
 | [`source/src/world.js`](source/src/world.js) | The world layout: rock walls, arches, tunnels, kelp forests, sponge gardens, fish schools, mantas, the ship and the whale tail. **A good place to start.** |
 | [`source/src/shaders.js`](source/src/shaders.js) | The look: water and fog colors, lighting, kelp, rocks, the water surface, light rays, alien skin and weapon effects (WGSL shader code) |
 | [`source/src/game.js`](source/src/game.js) | The game: aliens and how they behave, weapons, waves, pickups, effects and the HUD |
-| [`source/src/models.js`](source/src/models.js) | The sculpted shapes of the aliens, the weapons with the diver's hands, and the resonance core |
+| [`source/src/models.js`](source/src/models.js) | The sculpted shapes of the aliens, the weapons, the fallback hands and the resonance core |
 | [`source/assets.mjs`](source/assets.mjs) | `npm run assets`: downloads the scans and the rifle from their sources and converts them into the [`assets`](assets) folder (which scan plays which alien, its size and which way it faces are set at the top) |
+| [`source/bake_hands.py`](source/bake_hands.py) | `python3 bake_hands.py`: poses the MakeHuman hand onto each weapon's grip, bakes its occlusion and writes `hands0-2.bin` and the glove's textures (needs numpy and Pillow) |
 | [`source/src/main.js`](source/src/main.js) | The renderer, the camera, the controls, and the viewpoints and camera path the world is laid out around |
 | [`source/src/audio.js`](source/src/audio.js) | The soundscape and the sound effects |
 | [`source/src/quality.js`](source/src/quality.js) | The detail levels: which one a device starts on, and what is remembered between visits |
